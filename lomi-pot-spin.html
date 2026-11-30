@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c2219">
+<title>Lomi Pot | Equb Lottery Spin</title>
+<style>
+  :root { color-scheme: dark; --bg: #0c2219; --panel: #133026; --line: #28503f; --text: #fff8e1; --muted: #a9c4b2; --lemon: #ffd93d; --chili: #ff6b4a; }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; padding: 28px 16px; background: radial-gradient(circle at 30% 20%, #1d4a35, var(--bg) 60%); color: var(--text); font: 15px/1.5 ui-rounded, "SF Pro Rounded", "Trebuchet MS", system-ui, sans-serif; }
+  main { max-width: 1040px; margin: auto; display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px 40px; align-items: start; }
+  header, footer { grid-column: 1 / -1; }
+  h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1; letter-spacing: -.03em; color: var(--lemon); }
+  h2 { font-size: 17px; margin-bottom: 10px; }
+  p, footer { color: var(--muted); }
+  .stage { display: grid; justify-items: center; gap: 22px; }
+  .wheel { position: relative; width: min(100%, 500px); aspect-ratio: 1; filter: drop-shadow(0 0 40px #ffd93d33); }
+  canvas { width: 100%; height: 100%; }
+  .pointer { position: absolute; z-index: 1; top: -10px; left: calc(50% - 18px); width: 36px; height: 48px; background: var(--chili); clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: top; }
+  button { font: inherit; font-weight: 800; cursor: pointer; border: 1px solid var(--line); border-radius: 999px; padding: 9px 18px; background: transparent; color: var(--text); transition: .2s; }
+  button:hover:enabled { border-color: var(--lemon); }
+  button:focus-visible, textarea:focus-visible { outline: 3px solid var(--chili); outline-offset: 3px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #spin { position: absolute; inset: 39%; padding: 0; border: 6px solid var(--text); background: var(--bg); color: var(--lemon); font-size: clamp(16px, 3vw, 22px); box-shadow: 0 6px 20px #0008; }
+  #spin:hover:enabled { transform: scale(1.08); border-color: var(--lemon); }
+  .result { text-align: center; min-height: 70px; }
+  #winner { display: block; font-size: 30px; color: var(--lemon); overflow-wrap: anywhere; }
+  #winner.pop { animation: pop .6s cubic-bezier(.2, 2, .4, 1); }
+  @keyframes pop { from { transform: scale(.4); opacity: 0; } }
+  aside { display: grid; gap: 18px; }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 20px; }
+  textarea { width: 100%; height: 210px; resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+  #error { color: var(--chili); }
+  ol { list-style: none; padding: 0; max-height: 220px; overflow: auto; }
+  li { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  li b { color: var(--lemon); }
+  footer { font-size: 12px; max-width: 70ch; justify-self: center; text-align: center; }
+  .confetti { position: fixed; width: 10px; height: 14px; border-radius: 50% 0; pointer-events: none; z-index: 9; }
+  @media (max-width: 780px) { main { grid-template-columns: minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lomi Pot Spin</h1>
+    <p>Equb lottery draw. Every eligible slot gets one equal chance.</p>
+  </header>
+
+  <section class="stage">
+    <div class="wheel">
+      <div class="pointer" aria-hidden="true"></div>
+      <canvas id="wheel" width="1000" height="1000" role="img" aria-label="Lottery wheel"></canvas>
+      <button id="spin" type="button">SPIN</button>
+    </div>
+    <div class="result" aria-live="polite">
+      <p id="status"></p>
+      <strong id="winner"></strong>
+    </div>
+  </section>
+
+  <aside>
+    <section class="card">
+      <h2><label for="entries">Eligible slots</label></h2>
+      <textarea id="entries" spellcheck="false">SLOT 01 — Hana
+SLOT 02 — Dawit
+SLOT 03 — Selam
+SLOT 04 — Bekele
+SLOT 05 — Alem
+SLOT 06 — Meron
+SLOT 07 — Tadesse
+SLOT 08 — Rahel</textarea>
+      <div class="row">
+        <p>One slot per line</p>
+        <button id="load" type="button">Load and reset draw</button>
+      </div>
+      <p id="error" role="alert"></p>
+    </section>
+
+    <section class="card">
+      <h2>Draw history</h2>
+      <ol id="history"></ol>
+      <div class="row">
+        <p id="counts"></p>
+        <button id="export" type="button">Export JSON</button>
+      </div>
+    </section>
+  </aside>
+
+  <footer>The winner is picked by your browser's cryptographic random generator; the animation only reveals it. This demo does not replace authorized draw approval or the official DEMS audit record.</footer>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $("wheel");
+  const ctx = canvas.getContext("2d");
+  const pointer = document.querySelector(".pointer");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const colors = ["#ffd93d", "#fff0a6", "#b7d94c"];
+  let pool = [], winners = [], angle = 0, spinning = false;
+
+  const randomIndex = max => {
+    const limit = 2 ** 32 - (2 ** 32 % max);
+    const buffer = new Uint32Array(1);
+    do crypto.getRandomValues(buffer); while (buffer[0] >= limit);
+    return buffer[0] % max;
+  };
+
+  const parseEntries = () => {
+    const lines = $("entries").value.split("\n").map(line => line.trim()).filter(Boolean);
+    const seen = new Set();
+    for (const line of lines) {
+      const slot = line.split(/\s+[—–-]\s+/)[0].toLowerCase();
+      if (seen.has(slot)) throw new Error(`This slot is listed twice: ${line}`);
+      seen.add(slot);
+    }
+    if (lines.length < 2) throw new Error("Enter at least two eligible slots.");
+    return lines;
+  };
+
+  const circle = (radius, fill) => {
+    ctx.beginPath();
+    ctx.arc(500, 500, radius, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+
+  const drawWheel = () => {
+    ctx.clearRect(0, 0, 1000, 1000);
+    circle(498, "#f2b705");
+    circle(470, "#fff8e1");
+    const slice = Math.PI * 2 / pool.length;
+    pool.forEach((label, i) => {
+      const start = i * slice - Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(500, 500);
+      ctx.arc(500, 500, 445, start, start + slice);
+      ctx.closePath();
+      ctx.fillStyle = colors[i === pool.length - 1 && i % 3 === 0 ? 1 : i % 3];
+      ctx.fill();
+      ctx.strokeStyle = "#fff8e1";
+      ctx.lineWidth = Math.min(12, 120 / pool.length);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(500, 500);
+      ctx.rotate(start + slice / 2);
+      ctx.fillStyle = "#12301f";
+      ctx.font = `800 ${Math.max(14, Math.min(34, 480 / pool.length))}px ui-rounded, system-ui`;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label.length > 22 ? `${label.slice(0, 21)}…` : label, 420, 0, 280);
+      ctx.restore();
+    });
+  };
+
+  const render = () => {
+    $("spin").disabled = spinning || !pool.length;
+    $("load").disabled = $("entries").disabled = spinning;
+    $("counts").textContent = `${pool.length} remaining, ${winners.length} selected`;
+    const items = winners.map((name, i) => {
+      const item = document.createElement("li");
+      const rank = document.createElement("b");
+      rank.textContent = `#${i + 1}`;
+      item.append(rank, name);
+      return item;
+    });
+    $("history").replaceChildren(...(items.length ? items : [Object.assign(document.createElement("p"), { textContent: "Spin the wheel to pick the first slot." })]));
+  };
+
+  const announce = (status, winner = "") => {
+    $("status").textContent = status;
+    $("winner").textContent = winner;
+    $("winner").classList.toggle("pop", Boolean(winner));
+  };
+
+  const celebrate = () => {
+    if (calm) return;
+    for (let i = 0; i < 90; i++) {
+      const piece = document.body.appendChild(document.createElement("i"));
+      piece.className = "confetti";
+      piece.style.cssText = `left:${Math.random() * 96}vw;top:-20px;background:${[...colors, "#ff6b4a"][i % 4]}`;
+      piece.animate({ transform: [`translate(0, 0) rotate(0deg)`, `translate(${Math.random() * 200 - 100}px, 105vh) rotate(${Math.random() * 900}deg)`] }, { duration: 1800 + Math.random() * 1600, easing: "ease-in", fill: "forwards" }).finished.then(() => piece.remove());
+    }
+  };
+
+  const tick = () => {
+    if (!spinning) return;
+    const { a, b } = new DOMMatrix(getComputedStyle(canvas).transform);
+    const turned = (Math.atan2(b, a) * 180 / Math.PI + 360) % 360;
+    const section = Math.floor(turned / (360 / pool.length));
+    if (section !== tick.last && !calm) pointer.animate({ transform: ["rotate(-18deg)", "rotate(0deg)"] }, 120);
+    tick.last = section;
+    requestAnimationFrame(tick);
+  };
+
+  const spin = async () => {
+    if (spinning || !pool.length) return;
+    drawWheel();
+    const index = randomIndex(pool.length);
+    const target = 360 - (index + .5) * 360 / pool.length;
+    const next = angle + 360 * (5 + randomIndex(3)) + ((target - angle) % 360 + 360) % 360;
+    const from = angle;
+    angle = next;
+    spinning = true;
+    render();
+    announce("Spinning…");
+    canvas.style.transform = `rotate(${next}deg)`;
+    const motion = canvas.animate({ transform: [`rotate(${from}deg)`, `rotate(${next}deg)`] }, { duration: calm ? 0 : 5500, easing: "cubic-bezier(.12, .75, .1, 1)" });
+    tick();
+    await motion.finished;
+    const [winner] = pool.splice(index, 1);
+    winners.push(winner);
+    spinning = false;
+    render();
+    announce(pool.length ? "Selected slot" : "Final slot selected. All slots are drawn.", winner);
+    celebrate();
+  };
+
+  const load = () => {
+    try {
+      pool = parseEntries();
+      winners = [];
+      angle = 0;
+      canvas.style.transform = "";
+      $("error").textContent = "";
+      announce("Ready for the draw");
+      drawWheel();
+      render();
+    } catch (error) {
+      $("error").textContent = error.message;
+    }
+  };
+
+  const exportResults = () => {
+    const data = {
+      application: "Lomi Pot",
+      module: "Equb Lottery Spin",
+      exportedAt: new Date().toISOString(),
+      selectionMethod: "Web Crypto API (crypto.getRandomValues)",
+      note: "Demo output only. Official DEMS draw records require authorized operator, configured method, eligibility lock and audit metadata.",
+      selectedSlots: winners,
+      remainingEligibleSlots: pool
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    Object.assign(document.createElement("a"), { href: url, download: "lomi-pot-lottery-results.json" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  $("spin").onclick = spin;
+  $("load").onclick = load;
+  $("export").onclick = exportResults;
+  load();
+})();
+</script>
+</body>
+</html>
